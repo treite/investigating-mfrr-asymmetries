@@ -1,0 +1,39 @@
+% Minimal test driver — uses the same class as the thesis.
+% Run from the thesis root so ntnuthesis.cls is on the path, e.g.:
+%   pdflatex thesis_diagrams/test_compile.tex
+%
+% Or compile standalone with article if ntnuthesis.cls is unavailable:
+%   \documentclass[a4paper]{article} + geometry + caption
+%
+\documentclass[british]{ntnuthesis}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage{siunitx}
+
+\begin{document}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{0.72\textwidth}{!}{\input{sim_loop.tex}}
+  \caption{Daily simulation loop. Each day runs steps 1--8 sequentially;
+           a PPO policy update fires every \texttt{rollout\_days} days.}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{\textwidth}{!}{\input{market_architecture.tex}}
+  \caption{Market architecture. Agents receive data and submit bidding curves
+           to the day-ahead auction; revenues from the DA and balancing markets
+           are fed back as market context for the following day.}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{\textwidth}{!}{\input{ppo_pipeline.tex}}
+  \caption{PPO training pipeline. The actor samples a bid-multiplier action
+           from the policy $\pi(a\mid s_t)$; the critic estimates $V(s_t)$.
+           After \texttt{rollout\_days} transitions the buffer triggers a
+           GAE-based PPO update.}
+\end{figure}
+
+\end{document}

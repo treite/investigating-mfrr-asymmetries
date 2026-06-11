@@ -1,0 +1,128 @@
+% Market architecture — agents, bidding, clearing, and settlement
+%
+% Required in LaTeX preamble:
+%   \usepackage{tikz}
+%   \usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc}
+%
+\begin{tikzpicture}[
+  node distance = 0.5cm and 1.5cm,
+  %--- styles ---
+  data/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = green!55!black, fill = green!6,
+    minimum width = 2.6cm, minimum height = 0.78cm,
+    align = center, font = \small
+  },
+  agent/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = blue!55!black, fill = blue!6,
+    minimum width = 2.6cm, minimum height = 0.78cm,
+    align = center, font = \small
+  },
+  mkt/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = orange!65!black, fill = orange!7,
+    minimum width = 3.4cm, minimum height = 0.85cm,
+    align = center, font = \small
+  },
+  sett/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = violet!55!black, fill = violet!6,
+    minimum width = 2.6cm, minimum height = 0.78cm,
+    align = center, font = \small
+  },
+  grp/.style = {
+    rectangle, rounded corners = 6pt,
+    draw = gray!45, fill = gray!3, dashed,
+    inner sep = 9pt
+  },
+  arr/.style  = {-Stealth, thick},
+  sarr/.style = {-Stealth, thick, dashed, gray!60},
+  lbl/.style  = {font = \scriptsize\itshape, inner sep = 2pt}
+]
+
+% ── Data column (left) ─────────────────────────────────────────────────────
+\node[data]                          (wdata) {Wind Data\\%
+                                               \footnotesize forecast\,+\,actual};
+\node[data, below = 0.6cm of wdata]  (hdata) {Hydro Data\\%
+                                               \footnotesize reservoir balance};
+
+% ── Agent column ───────────────────────────────────────────────────────────
+\node[agent, right = 2.0cm of wdata]              (wrl)  {WindAgent\\%
+                                                           \footnotesize(RL, PPO)};
+\node[agent, below = 0.5cm of wrl]                (wfx)  {WindAgent\\%
+                                                           \footnotesize(fixed / tabular)};
+\node[agent, below = 0.5cm of wfx]                (hagt) {HydroAgent\\%
+                                                           \footnotesize(fixed, water value)};
+\node[agent, below = 0.5cm of hagt]               (cagt) {ConsumerAgent\\%
+                                                           \footnotesize(elastic demand)};
+
+% ── Market column ──────────────────────────────────────────────────────────
+% Vertically centred between wrl and cagt
+\node[mkt,
+      right = 2.2cm of wfx,
+      yshift = -0.65cm]                            (da)   {Day-Ahead Market\\%
+                                                           \footnotesize uniform-price\\%
+                                                           \footnotesize double auction};
+\node[mkt, below = 1.0cm of da]                   (bal)  {Balancing Market\\%
+                                                           \footnotesize re-clear with\\%
+                                                           \footnotesize realised production};
+
+% ── Revenue column (right) ─────────────────────────────────────────────────
+\node[sett,
+      right = 2.2cm of da,
+      yshift = -0.55cm]                            (sda)  {DA Revenue\\%
+                                                           \footnotesize$\mathrm{price} \times \mathrm{schedule}$};
+\node[sett, below = 0.5cm of sda]                 (sbal) {Balancing Revenue\\%
+                                                           \footnotesize$\mathrm{bal.\,price} \times \mathrm{imbalance}$};
+
+% ── Data → Agents ──────────────────────────────────────────────────────────
+% Wind data feeds wind agents
+\draw[arr] (wdata.east) -- ++(0.6,0) |- (wrl.west);
+\draw[arr] (wdata.east) -- ++(0.6,0) |- (wfx.west);
+% Hydro data feeds hydro agent
+\draw[arr] (hdata.east) -- ++(0.6,0) |- (hagt.west);
+
+% ── Agents → DA market  (bidding curves) ───────────────────────────────────
+\draw[arr] (wrl.east)  -- ++(0.55,0) |- (da.west);
+\draw[arr] (wfx.east)  -- ++(0.55,0) |- (da.west);
+\draw[arr] (hagt.east) -- ++(0.55,0) |- (da.west);
+\draw[arr] (cagt.east) -- ++(0.55,0) |- (da.west);
+
+% ── DA market → Balancing market ───────────────────────────────────────────
+\draw[arr] (da.south) -- node[lbl, right, align=center]{schedules,\\spot prices} (bal.north);
+
+% ── Market → Settlement ────────────────────────────────────────────────────
+\draw[arr] (da.east)  -- ++(0.5,0) |- (sda.west);
+\draw[arr] (bal.east) -- ++(0.5,0) |- (sbal.west);
+
+% ── Feedback: revenue → agents (market context for next day) ───────────────
+% A single bus running beneath the layout; branches up to each agent's west
+\coordinate (fbbot)  at ($(sbal.south)  + (0,   -0.55)$);
+\coordinate (fbleft) at ($(cagt.west)   + (-0.7,  0  )$);
+
+% horizontal bus from settlement to left of agents
+\draw[sarr] (sda.south) |- (fbbot) -- (fbleft |- fbbot);
+
+% vertical branches from bus up to each agent
+\foreach \ag in {wrl,wfx,hagt,cagt}{
+  \draw[sarr] (fbleft |- fbbot) |- (\ag.west);
+}
+
+% label on the bus (midpoint between left end and right end of horizontal bus)
+\coordinate (busmid) at ($(fbleft |- fbbot)!0.5!(sda.south |- fbbot)$);
+\node[lbl, yshift = -5pt] at (busmid) {market context (next day)};
+
+% ── Group labels ───────────────────────────────────────────────────────────
+\begin{scope}[on background layer]
+  \node[grp, fit = (wdata)(hdata),
+        label = {[font=\scriptsize\bfseries]above:Data}] {};
+  \node[grp, fit = (wrl)(wfx)(hagt)(cagt),
+        label = {[font=\scriptsize\bfseries]above:Agents}] {};
+  \node[grp, fit = (da)(bal),
+        label = {[font=\scriptsize\bfseries]above:Market}] {};
+  \node[grp, fit = (sda)(sbal),
+        label = {[font=\scriptsize\bfseries]above:Settlement}] {};
+\end{scope}
+
+\end{tikzpicture}

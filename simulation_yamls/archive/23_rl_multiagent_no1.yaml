@@ -1,0 +1,176 @@
+# Zone variant: all agents operate in NO1 (original experiment uses NO3).
+
+# EXPERIMENT 5 — Two competing RL agents (multi-agent setting)
+#
+# Two RL wind agents learn simultaneously in the same market. Each agent's
+# policy change shifts the reward signal for the other — the environment is
+# non-stationary from each agent's point of view. Standard single-agent PPO
+# has no guarantee of convergence in this setting.
+#
+# This is a direct comparison with experiment 2 (single RL agent).
+# Plot the two agents' rewards alongside each other and compare with the
+# single-agent run to see whether:
+#  (a) both agents converge (possibly to different strategies)
+#  (b) one agent dominates and the other stagnates
+#  (c) neither converges (classic multi-agent instability)
+#
+# The fixed wind agent provides a stable anchor and a performance reference.
+# Both RL agents operate in the same price zone, so they are genuine competitors
+# for dispatch.
+
+sim_specs:
+  name: "rl_multiagent"
+  runs: 1
+  force_recompute: false
+  recompute_results: true
+  price_zone: no1
+  rollout_days: 64
+
+data:
+  time:
+    start_day: "2023-03-20"
+    end_day: "2025-06-19"
+
+  wind:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+    random_mode: false
+    bias_correction:
+      enabled: true
+
+  hydro:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+
+  data_extension:
+    do_data_extension: true
+    number_of_days: 2000
+    method: "random_sampling"
+    seed: 42
+
+environment:
+  flat_demand:
+    - 420
+  max_installed_capacity_by_zone_mw:
+    NO1: 380
+    NO2: 1351
+    NO3: 1822
+    NO4: 1038
+
+  water_value:
+    curves:
+      NO1:
+        - [-2500, 200]
+        - [    0,  50]
+        - [ 1000,   0]
+      NO2:
+        - [-10000, 200]
+        - [     0,  50]
+        - [  5000,   0]
+      NO3:
+        - [ -4000, 200]
+        - [     0,  50]
+        - [  3000,   0]
+      NO4:
+        - [ -5000, 200]
+        - [     0,  50]
+        - [ 12000,   0]
+      NO5:
+        - [ -5000, 200]
+        - [     0,  50]
+        - [  2000,   0]
+      NP:
+        - [ -4000, 200]
+        - [     0,  50]
+        - [  3000,   0]
+
+agents:
+  # RL agent A — identical setup, different random seed via torch init
+  agent1:
+    name: "Wind RL-A"
+    strategy: reinforcement_learning
+    installed_capacity: 210
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO1
+    action_multipliers: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80, 1.90, 2.00]
+    learning_rate: 0.0001
+    hidden_dim: 256
+    n_features: 6
+    entropy_coef_start: 0.05
+    entropy_coef_end: 0.005
+    entropy_decay_days: 2000
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_eps: 0.2
+    value_coef: 0.5
+    ppo_epochs: 10
+    batch_size: 32
+    max_grad_norm: 0.5
+    price_scale: 100.0
+
+  # RL agent B — same hyperparameters, competes directly with A
+  agent2:
+    name: "Wind RL-B"
+    strategy: reinforcement_learning
+    installed_capacity: 210
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO1
+    action_multipliers: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80, 1.90, 2.00]
+    learning_rate: 0.0001
+    hidden_dim: 256
+    n_features: 6
+    entropy_coef_start: 0.05
+    entropy_coef_end: 0.005
+    entropy_decay_days: 2000
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_eps: 0.2
+    value_coef: 0.5
+    ppo_epochs: 10
+    batch_size: 32
+    max_grad_norm: 0.5
+    price_scale: 100.0
+
+  # Fixed reference: stable, honest bidder — used as a performance anchor
+  agent3:
+    name: "Wind Fixed Honest"
+    strategy: fixed
+    strategy_number: 1.0
+    installed_capacity: 150
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO1
+
+  agent4:
+    name: "Hydro"
+    strategy: fixed
+    installed_capacity: 420
+    bidding_curve: hydro
+    elasticity_range_nok: 40
+    price_zone: NO1
+
+  agent5:
+    name: "Consumer"
+    strategy: fixed
+    bidding_curve: consumer
+    demand: 420
+    max_price: 3000.0
+    elasticity_range_nok: 15
+    demand_flex: 0.03
+    price_zone: NO1
+
+strategies:
+  fixed:
+    description: "fixed bid multiplier"
+  adaptive:
+    description: "tabular adaptive strategy"
+    experience_number: 5000
+    min_exploration_rate: 0.2

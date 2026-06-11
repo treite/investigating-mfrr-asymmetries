@@ -1,0 +1,32 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# macOS
+.DS_Store
+
+# Data — proprietary, not for redistribution
+data/
+*.pkl
+
+# Personal dev notes (kept out of public history)
+CLAUDE.md
+todo.md
+TODO.md
+.claude/

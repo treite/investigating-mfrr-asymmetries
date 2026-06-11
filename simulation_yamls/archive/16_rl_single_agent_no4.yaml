@@ -1,0 +1,147 @@
+# Zone variant: all agents operate in NO4 (original experiment uses NO3).
+
+# EXPERIMENT 2 — Single RL wind agent in a stationary environment
+#
+# One RL wind agent learning alongside one honest fixed wind agent, one hydro, one consumer.
+# This is the cleanest possible learning setup: the environment is stationary
+# (no other RL agents changing their policy), so the RL agent faces a consistent
+# reward signal. Best chance of convergence.
+#
+# Key question: does the RL agent outperform a naive honest (×1.0) bidder?
+# Expected result: RL should converge to slightly conservative bidding (< 1.0)
+# because wind over-commitment is penalised in the balancing market.
+#
+# Action space [0.7 … 1.2]: concentrated around 1.0 with room in both directions.
+
+sim_specs:
+  name: "rl_single_agent"
+  runs: 1
+  force_recompute: false
+  recompute_results: true
+  price_zone: no4
+  rollout_days: 64
+
+data:
+  time:
+    start_day: "2023-03-20"
+    end_day: "2025-06-19"
+
+  wind:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+    random_mode: false
+    bias_correction:
+      enabled: true
+
+  hydro:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+
+  data_extension:
+    do_data_extension: true
+    number_of_days: 2500      # long run — gives ~55 PPO updates at rollout_days=64
+    method: "random_sampling"
+    seed: 42
+
+environment:
+  flat_demand:
+    - 400
+  max_installed_capacity_by_zone_mw:
+    NO1: 380
+    NO2: 1351
+    NO3: 1822
+    NO4: 1038
+
+  water_value:
+    curves:
+      NO1:
+        - [-2500, 200]
+        - [    0,  50]
+        - [ 1000,   0]
+      NO2:
+        - [-10000, 200]
+        - [     0,  50]
+        - [  5000,   0]
+      NO3:
+        - [ -4000, 200]
+        - [     0,  50]
+        - [  3000,   0]
+      NO4:
+        - [ -5000, 200]
+        - [     0,  50]
+        - [ 12000,   0]
+      NO5:
+        - [ -5000, 200]
+        - [     0,  50]
+        - [  2000,   0]
+      NP:
+        - [ -4000, 200]
+        - [     0,  50]
+        - [  3000,   0]
+
+agents:
+  agent1:
+    name: "Wind RL"
+    strategy: reinforcement_learning
+    installed_capacity: 420
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO4
+    # 11-bucket symmetric action space: step 0.06 around 1.0
+    action_multipliers: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80, 1.90, 2.00]
+    learning_rate: 0.0001
+    hidden_dim: 256
+    n_features: 6
+    entropy_coef_start: 0.05
+    entropy_coef_end: 0.005
+    entropy_decay_days: 2000
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_eps: 0.2
+    value_coef: 0.5
+    ppo_epochs: 10
+    batch_size: 32
+    max_grad_norm: 0.5
+    price_scale: 100.0
+
+  # Honest fixed opponent — gives RL a stable environment to learn against
+  agent2:
+    name: "Wind Fixed Honest"
+    strategy: fixed
+    strategy_number: 1.0
+    installed_capacity: 200
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO4
+
+  agent3:
+    name: "Hydro"
+    strategy: fixed
+    installed_capacity: 420
+    bidding_curve: hydro
+    elasticity_range_nok: 40
+    price_zone: NO4
+
+  agent4:
+    name: "Consumer"
+    strategy: fixed
+    bidding_curve: consumer
+    demand: 420
+    max_price: 3000.0
+    elasticity_range_nok: 15
+    demand_flex: 0.03
+    price_zone: NO4
+
+strategies:
+  fixed:
+    description: "fixed bid multiplier"
+  adaptive:
+    description: "tabular adaptive strategy"
+    experience_number: 5000
+    min_exploration_rate: 0.2

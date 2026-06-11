@@ -1,0 +1,184 @@
+% PPO training pipeline — ActorCriticDiscrete96, RolloutBuffer, and update step
+% Based on wind_agent.py: build_observation, select_actions, store_transition, update_policy
+%
+% Required in LaTeX preamble:
+%   \usepackage{tikz}
+%   \usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc}
+%
+\begin{tikzpicture}[
+  node distance = 0.55cm and 1.6cm,
+  %--- styles ---
+  obs/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = green!55!black, fill = green!6,
+    minimum width = 1.55cm, minimum height = 0.72cm,
+    align = center, font = \footnotesize
+  },
+  net/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = blue!55!black, fill = blue!6,
+    minimum width = 3.4cm, minimum height = 0.82cm,
+    align = center, font = \small
+  },
+  head/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = blue!40!black, fill = blue!10,
+    minimum width = 2.4cm, minimum height = 0.78cm,
+    align = center, font = \small
+  },
+  outbox/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = orange!60!black, fill = orange!7,
+    minimum width = 2.4cm, minimum height = 0.78cm,
+    align = center, font = \small
+  },
+  buf/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = gray!60, fill = gray!8,
+    minimum width = 5.0cm, minimum height = 0.82cm,
+    align = center, font = \small
+  },
+  upd/.style = {
+    rectangle, rounded corners = 3pt,
+    draw = violet!55!black, fill = violet!6,
+    minimum width = 3.4cm, minimum height = 0.82cm,
+    align = center, font = \small
+  },
+  grp/.style = {
+    rectangle, rounded corners = 6pt,
+    draw = gray!40, fill = gray!2, dashed,
+    inner sep = 8pt
+  },
+  arr/.style  = {-Stealth, thick},
+  sarr/.style = {-Stealth, thick, dashed, gray!65},
+  lbl/.style  = {font = \scriptsize\itshape, inner sep = 2pt}
+]
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  SECTION 1 — Observation features (96 × 6 matrix, shown as a row of tiles)
+% ═══════════════════════════════════════════════════════════════════════════
+
+\node[obs] (f1) {\texttt{forecast}\\fraction};
+\node[obs, right = 0.15cm of f1] (f2) {\texttt{forecast}\\uncertainty};
+\node[obs, right = 0.15cm of f2] (f3) {prev.\\DA price};
+\node[obs, right = 0.15cm of f3] (f4) {prev.\\bal.\ price};
+\node[obs, right = 0.15cm of f4] (f5) {prev.\\schedule};
+\node[obs, right = 0.15cm of f5] (f6) {prev.\\imbalance};
+
+% label above the feature tiles
+\node[font=\small\bfseries, above = 0.3cm of f3, anchor=south,
+      xshift=0.6cm]
+     (oblbl) {Observation $s_t$ \quad ($96 \times 6$ per day)};
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  SECTION 2 — Neural network
+% ═══════════════════════════════════════════════════════════════════════════
+
+% Shared trunk — centred below the feature tiles
+\node[net,
+      below = 1.0cm of f3,
+      xshift = 0.6cm]
+     (trunk) {Shared trunk\\%
+              \footnotesize Linear($6 \to 256$) $\to$ ReLU $\times 2$};
+
+% Actor head (left), Critic head (right)
+\node[head, below left = 0.8cm and 0.5cm of trunk]
+     (actor) {Actor head\\%
+              \footnotesize Linear $\to$ softmax\\%
+              \footnotesize $\pi(a \mid s_t) \in \mathbb{R}^{11}$};
+
+\node[head, below right = 0.8cm and 0.5cm of trunk]
+     (critic) {Critic head\\%
+               \footnotesize Linear\\%
+               \footnotesize $V(s_t) \in \mathbb{R}$};
+
+% Arrows: features → trunk
+\foreach \feat in {f1,f2,f3,f4,f5,f6}{
+  \draw[arr] (\feat.south) -- ++(0,-0.25) -| (trunk.north);
+}
+
+% Trunk → heads
+\draw[arr] (trunk.south) -| (actor.north);
+\draw[arr] (trunk.south) -| (critic.north);
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  SECTION 3 — Action and quantities
+% ═══════════════════════════════════════════════════════════════════════════
+
+\node[outbox, below = 0.7cm of actor]
+     (sample) {Sample $a_t \in \{0,\ldots,10\}$\\%
+               \footnotesize 11 bid-multiplier buckets\\%
+               \footnotesize $[0.70, 0.76, \ldots, 1.30]$};
+
+\node[outbox, below = 0.6cm of sample]
+     (qty) {Bid quantities\\%
+            \footnotesize forecast$_t \times$ capacity $\times$ multiplier$_{a_t}$};
+
+\draw[arr] (actor.south)  -- (sample.north);
+\draw[arr] (sample.south) -- (qty.north);
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  SECTION 4 — RolloutBuffer (spans below both columns)
+% ═══════════════════════════════════════════════════════════════════════════
+
+% Place buffer centred below actor and critic
+\node[buf,
+      below = 1.4cm of qty,
+      xshift = 2.6cm]
+     (buf)  {RolloutBuffer\\%
+             \footnotesize $(s_t,\;a_t,\;r_t,\;\log\pi_t,\;V_t)$ accumulated over \texttt{rollout\_days}};
+
+% qty → buffer
+\draw[arr] (qty.south) -- ++(0,-0.35) -| (buf.west);
+% critic → buffer (value)
+\draw[arr] (critic.south) -- ++(0,-0.3) -| (buf.east)
+     node[lbl, pos=0.4, right]{$V(s_t)$};
+% log-prob from actor to buffer
+\coordinate (bufleft25) at ($(buf.west)!0.25!(buf.east)$);
+\draw[sarr] (sample.east) -- ++(0.35,0)
+     |- node[lbl, pos=0.7, right]{$\log\pi(a_t|s_t)$}
+     (bufleft25 |- buf.north);
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  SECTION 5 — GAE → PPO update
+% ═══════════════════════════════════════════════════════════════════════════
+
+\node[upd, below = 0.65cm of buf, xshift=-1.0cm]
+     (gae) {Generalised Advantage Estimation\\%
+            \footnotesize $\hat{A}_t = \sum_{k}\,(\gamma\lambda)^k\,\delta_{t+k}$\quad%
+            returns $R_t = \hat{A}_t + V_t$};
+
+\node[upd, below = 0.65cm of gae]
+     (loss) {PPO loss (10 epochs, minibatch 32)\\%
+             \footnotesize $\mathcal{L} = \mathcal{L}^{\text{clip}} + c_1\mathcal{L}^{V} - c_2 H(\pi)$};
+
+\node[upd, below = 0.65cm of loss]
+     (grad) {Gradient step\\%
+             \footnotesize Adam, lr\,=\,$10^{-4}$,\; grad-clip $\|\nabla\|_2 \le 0.5$};
+
+\draw[arr] (buf.south)  -- (gae.north);
+\draw[arr] (gae.south)  -- (loss.north);
+\draw[arr] (loss.south) -- (grad.north);
+
+% Updated weights feed back into the shared trunk
+\draw[sarr] (grad.west)
+    -- ++(-1.4, 0)
+    |- node[lbl, pos=0.3, left]{updated $\theta$}
+    (trunk.west);
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  Group boxes
+% ═══════════════════════════════════════════════════════════════════════════
+\begin{scope}[on background layer]
+  \node[grp,
+        fit = (f1)(f2)(f3)(f4)(f5)(f6),
+        label = {[font=\scriptsize\bfseries]above left:Observation}] {};
+  \node[grp,
+        fit = (trunk)(actor)(critic)(sample)(qty),
+        label = {[font=\scriptsize\bfseries]above left:ActorCriticDiscrete96}] {};
+  \node[grp,
+        fit = (gae)(loss)(grad),
+        label = {[font=\scriptsize\bfseries]above left:PPO update}] {};
+\end{scope}
+
+\end{tikzpicture}

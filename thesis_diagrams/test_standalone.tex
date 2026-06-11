@@ -1,0 +1,23 @@
+\documentclass[a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,fit,backgrounds,calc}
+\begin{document}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{0.72\textwidth}{!}{\input{sim_loop.tex}}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{\textwidth}{!}{\input{market_architecture.tex}}
+\end{figure}
+
+\begin{figure}[p]
+  \centering
+  \resizebox{\textwidth}{!}{\input{ppo_pipeline.tex}}
+\end{figure}
+
+\end{document}

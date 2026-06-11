@@ -1,0 +1,153 @@
+
+# EXPERIMENT 4 — RL agent in a high-price market (scarce hydro)
+#
+# The hydro water value curves are raised so hydro always bids at higher prices.
+# This simulates a dry year / low-reservoir scenario: hydro sets a higher marginal
+# price, meaning spot prices are elevated across the board.
+#
+# Key question: does the RL agent adapt its bidding to exploit the higher price
+# environment? In a high-price market, over-bidding (×1.1+) could be profitable
+# if the agent is dispatched at high prices — but balancing penalties may still
+# punish over-commitment on uncertain forecast days.
+#
+# Water value changes vs baseline:
+#   Normal  NO3 reference WV:  50 NOK/MWh
+#   Here    NO3 reference WV: 100 NOK/MWh  (hydro is 2× more expensive)
+#
+# Compare the RL agent's learned multiplier here vs experiment 2 (normal market).
+# The action space is shifted slightly upward [0.85 … 1.30] to allow the RL agent
+# to explore more aggressive bidding that may pay off here.
+
+sim_specs:
+  name: "rl_high_price_market"
+  runs: 1
+  force_recompute: false
+  recompute_results: true
+  price_zone: no3
+  rollout_days: 64
+
+data:
+  time:
+    start_day: "2023-03-20"
+    end_day: "2025-06-19"
+
+  wind:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+    random_mode: false
+    bias_correction:
+      enabled: true
+
+  hydro:
+    price_zones:
+      - NO1
+      - NO2
+      - NO3
+      - NO4
+
+  data_extension:
+    do_data_extension: true
+    number_of_days: 2000
+    method: "random_sampling"
+    seed: 42
+
+environment:
+  flat_demand:
+    - 380
+  max_installed_capacity_by_zone_mw:
+    NO1: 380
+    NO2: 1351
+    NO3: 1822
+    NO4: 1038
+
+  water_value:
+    curves:
+      NO1:
+        - [-2500, 200]
+        - [    0,  80]    # raised from 50
+        - [ 1000,  10]    # raised from 0
+      NO2:
+        - [-10000, 200]
+        - [     0,  80]   # raised from 50
+        - [  5000,  10]   # raised from 0
+      NO3:
+        - [ -3000, 200]
+        - [     0, 100]   # raised from 50 — hydro much more expensive
+        - [  2000,  20]   # raised from 0 — never free even at high storage
+      NO4:
+        - [ -5000, 200]
+        - [     0,  80]   # raised from 50
+        - [ 10000,  10]   # raised from 0
+      NO5:
+        - [ -5000, 200]
+        - [     0,  80]
+        - [  2000,  10]
+      NP:
+        - [ -4000, 200]
+        - [     0,  80]
+        - [  3000,  10]
+
+agents:
+  agent1:
+    name: "Wind RL"
+    strategy: reinforcement_learning
+    installed_capacity: 400
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO3
+    # Shifted upward: high-price environment rewards aggressive overbidding more than in baseline
+    action_multipliers: [0.00, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50, 1.60, 1.70, 1.80, 1.90, 2.00]
+    learning_rate: 0.0001
+    hidden_dim: 256
+    n_features: 6
+    entropy_coef_start: 0.05
+    entropy_coef_end: 0.005
+    entropy_decay_days: 2000
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_eps: 0.2
+    value_coef: 0.5
+    ppo_epochs: 10
+    batch_size: 32
+    max_grad_norm: 0.5
+    price_scale: 100.0
+
+  agent2:
+    name: "Wind Fixed Honest"
+    strategy: fixed
+    strategy_number: 1.0
+    installed_capacity: 180
+    bidding_curve: wind
+    elasticity_range_nok: 0
+    price_zone: NO3
+
+  # Expensive hydro: high water values make it costly, but capacity is sufficient to prevent rationing
+  agent3:
+    name: "Hydro Expensive"
+    strategy: fixed
+    installed_capacity: 400
+    bidding_curve: hydro
+    elasticity_range_nok: 30
+    price_zone: NO3
+
+  # Slightly more price-inelastic consumer (higher max_price, small demand_flex)
+  agent4:
+    name: "Consumer"
+    strategy: fixed
+    bidding_curve: consumer
+    demand: 400
+    max_price: 3000.0
+    elasticity_range_nok: 8
+    demand_flex: 0.01
+    price_zone: NO3
+
+strategies:
+  fixed:
+    description: "fixed bid multiplier"
+  adaptive:
+    description: "tabular adaptive strategy"
+    experience_number: 5000
+    min_exploration_rate: 0.2
